@@ -18,4 +18,12 @@ class LoginCaptchaConfig(AppConfig):
                 "production": {"relative_path": "settings.production"},
             },
         },
+
+        "url_config": {
+            "lms.djangoapp": {
+                "namespace": "login_captcha",
+                "regex": r"^api/login_captcha/",
+                "relative_path": "urls",
+            },
+        },
     }

@@ -6,6 +6,10 @@ from django.conf import settings
 from openedx_filters import PipelineStep
 from openedx_filters.learning.filters import StudentRegistrationRequested
 
+
+from .mobile import normalize_mobile
+from .otp import check_otp
+
 log = logging.getLogger(__name__)
 
 VERIFY_URL = "https://www.google.com/recaptcha/api/siteverify"
@@ -50,6 +54,14 @@ class RegistrationCaptchaStep(PipelineStep):
         status = verify_captcha(form_data.get("captcha_token"))
         if status == "ok":
             log.info("[CAPTCHA] registration token verified")
+            mobile = normalize_mobile(form_data.get("mobile_number"))
+            code = str(form_data.get("otp") or "").strip()
+            if not mobile or not check_otp(mobile, code):
+                raise StudentRegistrationRequested.PreventRegistration(
+                    "Invalid or expired OTP.",
+                    status_code=400,
+                    error_code="otp-invalid",
+                )
             return {}
         
         message, code = MESSAGES[status]
