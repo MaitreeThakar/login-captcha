@@ -24,6 +24,7 @@ hooks.Filters.ENV_PATCHES.add_items([
         """
 import { useEffect as lcUseEffect, useRef as lcUseRef, createElement as lcCreateElement } from 'react';
 import { getAuthenticatedHttpClient } from '@edx/frontend-platform/auth';
+import { getConfig as lcGetConfig } from '@edx/frontend-platform';
 """,
     ),
     (
@@ -109,6 +110,71 @@ class SignupCaptchaLoader {
     const SITE_KEY = '{{ LOGIN_CAPTCHA_SITE_KEY }}';
     const state = { token: '', widgetId: null };
 
+    const otpMessage = (text, isError) => {
+      const el = document.getElementById('signup-otp-msg');
+      if (el) {
+        el.textContent = text;
+        el.className = 'small mt-1 ' + (isError ? 'text-danger' : 'text-success');
+      }
+    };
+
+    const mountOtp = (beforeNode) => {
+      const wrap = document.createElement('div');
+      wrap.id = 'signup-otp-box';
+      wrap.className = 'mt-3';
+      wrap.innerHTML = '<div class="d-flex">'
+        + '<input id="signup-otp-input" class="form-control mr-2" type="text" inputmode="numeric" maxlength="6" placeholder="Enter OTP" autocomplete="one-time-code" />'
+        + '<button id="signup-otp-send" type="button" class="btn btn-outline-primary text-nowrap">Send OTP</button>'
+        + '</div>'
+        + '<div id="signup-otp-msg" class="small mt-1"></div>';
+      beforeNode.parentNode.insertBefore(wrap, beforeNode);
+
+      const sendBtn = wrap.querySelector('#signup-otp-send');
+      sendBtn.addEventListener('click', () => {
+        const mobileInput = document.querySelector('input[name="mobile_number"]');
+        const mobile = mobileInput ? mobileInput.value.trim() : '';
+        if (!mobile) {
+          otpMessage('Enter your mobile number above first.', true);
+          return;
+        }
+        sendBtn.disabled = true;
+        otpMessage('Sending OTP...', false);
+        const url = lcGetConfig().LMS_BASE_URL + '/api/login_captcha/v1/send_otp';
+        fetch(url, { method: 'POST', body: new URLSearchParams({ mobile_number: mobile }) })
+          .then((res) => res.json().catch(() => ({})).then((data) => ({ status: res.status, data: data })))
+          .then((result) => {
+            if (result.status === 200) {
+              otpMessage('OTP sent. Enter it below.', false);
+              let left = 60;
+              sendBtn.textContent = 'Resend in ' + left + 's';
+              const timer = setInterval(() => {
+                left -= 1;
+                if (left <= 0) {
+                  clearInterval(timer);
+                  sendBtn.disabled = false;
+                  sendBtn.textContent = 'Resend OTP';
+                } else {
+                  sendBtn.textContent = 'Resend in ' + left + 's';
+                }
+              }, 1000);
+              return;
+            }
+            sendBtn.disabled = false;
+            if (result.data.error_code === 'invalid-mobile') {
+              otpMessage('Enter a valid Indian mobile number.', true);
+            } else if (result.status === 429) {
+              otpMessage('Please wait before requesting another OTP.', true);
+            } else {
+              otpMessage('Could not send OTP. Please try again.', true);
+            }
+          })
+          .catch(() => {
+            sendBtn.disabled = false;
+            otpMessage('Could not reach the server.', true);
+          });
+      });
+    };
+
     const mount = () => {
       const button = document.getElementById('register-user');
       if (!button || !button.parentNode) {
@@ -122,6 +188,7 @@ class SignupCaptchaLoader {
       box.id = 'signup-captcha-box';
       box.className = 'd-flex justify-content-center mt-3';
       button.parentNode.insertBefore(box, button);
+      mountOtp(box);
       state.token = '';
       lcLoadScript().then(() => {
         if (!box.isConnected) {
@@ -149,11 +216,18 @@ class SignupCaptchaLoader {
         && this._scUrl.indexOf('/account/registration/') !== -1
         && typeof body === 'string';
       if (isSignup) {
+        const otpInput = document.getElementById('signup-otp-input');
         body += '&captcha_token=' + encodeURIComponent(state.token);
+        body += '&otp=' + encodeURIComponent(otpInput ? otpInput.value.trim() : '');
         state.token = '';
         if (window.grecaptcha && state.widgetId !== null) {
           window.grecaptcha.reset(state.widgetId);
         }
+        this.addEventListener('load', () => {
+          if (this.status === 400 && String(this.responseText).indexOf('otp-invalid') !== -1) {
+            otpMessage('Invalid or expired OTP. Please send a new OTP.', true);
+          }
+        });
       }
       return origSend.call(this, body);
     };
