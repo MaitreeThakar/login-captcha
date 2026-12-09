@@ -18,11 +18,27 @@ PLUGIN_SLOTS.add_item((
     """,
 ))
 
+PLUGIN_SLOTS.add_item((
+    "authn",
+    "org.openedx.frontend.authn.login_component.v1",
+    """
+    {
+      op: PLUGIN_OPERATIONS.Insert,
+      widget: {
+        id: 'login_otp_widget',
+        type: DIRECT_PLUGIN,
+        priority: 51,
+        RenderWidget: LoginOtpWidget,
+      },
+    }
+    """,
+))
+
 hooks.Filters.ENV_PATCHES.add_items([
     (
         "mfe-env-config-buildtime-imports",
         """
-import { useEffect as lcUseEffect, useRef as lcUseRef, createElement as lcCreateElement } from 'react';
+import { useEffect as lcUseEffect, useRef as lcUseRef, useState as lcUseState, createElement as lcCreateElement } from 'react';
 import { getAuthenticatedHttpClient } from '@edx/frontend-platform/auth';
 import { getConfig as lcGetConfig } from '@edx/frontend-platform';
 """,
@@ -233,6 +249,135 @@ class SignupCaptchaLoader {
     };
   }
 }
+""",
+    )
+)
+
+hooks.Filters.ENV_PATCHES.add_item(
+    (
+        "mfe-env-config-buildtime-definitions",
+        """
+const LoginOtpWidget = () => {
+  const [identifier, setIdentifier] = lcUseState('');
+  const [otp, setOtp] = lcUseState('');
+  const [sent, setSent] = lcUseState(false);
+  const [message, setMessage] = lcUseState({ text: '', error: false });
+  const [wait, setWait] = lcUseState(0);
+  const [busy, setBusy] = lcUseState(false);
+
+  lcUseEffect(() => {
+    if (wait <= 0) {
+      return undefined;
+    }
+    const timer = setTimeout(() => setWait(wait - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [wait]);
+
+  const showError = (text) => setMessage({ text: text, error: true });
+
+  const onIdentifierChange = (e) => {
+    setIdentifier(e.target.value);
+    setSent(false);
+  };
+
+  const sendOtp = async () => {
+    const value = identifier.trim();
+    if (!value) {
+      showError('Enter your email or mobile number.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const url = lcGetConfig().LMS_BASE_URL + '/api/login_captcha/v1/send_login_otp';
+      const res = await fetch(url, { method: 'POST', body: new URLSearchParams({ identifier: value }) });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 200) {
+        setSent(true);
+        setOtp('');
+        setWait(60);
+        setMessage({ text: data.message, error: false });
+      } else if (data.error_code === 'invalid-identifier') {
+        showError('Enter a valid email or Indian mobile number.');
+      } else if (res.status === 429) {
+        showError('Please wait before requesting another OTP.');
+      } else {
+        showError('Could not send OTP. Please try again.');
+      }
+    } catch (e) {
+      showError('Could not reach the server.');
+    }
+    setBusy(false);
+  };
+
+  const verifyOtp = async () => {
+
+    if (!sent) {
+      showError('Please send an OTP first.');
+      return;
+    }
+    if (!otp.trim()) {
+      showError('Enter the OTP.');
+      return;
+    }
+    if (!lcToken) {
+      showError('Please complete the CAPTCHA.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const body = new URLSearchParams({
+        identifier: identifier.trim(),
+        otp: otp.trim(),
+        captcha_token: lcToken,
+      });
+      const url = lcGetConfig().LMS_BASE_URL + '/api/login_captcha/v1/verify_login_otp';
+      const config = { headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, isPublic: true };
+      const result = await getAuthenticatedHttpClient().post(url, body.toString(), config);
+      window.location.href = result.data.redirect_url || (lcGetConfig().LMS_BASE_URL + '/dashboard');
+    } catch (e) {
+      lcToken = '';
+      if (window.grecaptcha && lcWidgetId !== null) {
+        window.grecaptcha.reset(lcWidgetId);
+      }
+      const data = e && e.response && e.response.data;
+      showError((data && data.value) || 'Login failed. Please try again.');
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mw-xs mt-4 pt-3 border-top">
+      <h4 className="mb-3">Or log in with OTP</h4>
+      <div className="d-flex mb-2">
+        <input
+          className="form-control mr-2"
+          type="text"
+          placeholder="Email or mobile number"
+          value={identifier}
+          onChange={onIdentifierChange}
+        />
+        <button type="button" className="btn btn-outline-primary text-nowrap" disabled={busy || wait > 0} onClick={sendOtp}>
+          {wait > 0 ? 'Resend in ' + wait + 's' : (sent ? 'Resend OTP' : 'Send OTP')}
+        </button>
+      </div>
+      <input
+        className="form-control mb-2"
+        type="text"
+        inputMode="numeric"
+        maxLength={6}
+        placeholder="Enter OTP"
+        value={otp}
+        onChange={(e) => setOtp(e.target.value)}
+      />
+      <button type="button" className="btn btn-brand" disabled={busy} onClick={verifyOtp}>
+        Sign in
+      </button>
+      {message.text && (
+        <div className={'small mt-2 ' + (message.error ? 'text-danger' : 'text-success')}>{message.text}</div>
+      )}
+    </div>
+  );
+};
 """,
     )
 )

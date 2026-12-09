@@ -1,4 +1,4 @@
-"""Middleware that checks the CAPTCHA on password login requests."""
+"""Middleware that checks the CAPTCHA on login requests."""
 import logging
 
 from django.http import JsonResponse
@@ -8,7 +8,7 @@ from .pipeline import MESSAGES, verify_captcha
 log = logging.getLogger(__name__)
 
 #Found from : openedx-platform/openedx/core/djangoapps/user_authn/urls_common.py
-LOGIN_URL_NAMES = {"login_api", "user_api_login_session", "user_api_login_session_legacy"}
+LOGIN_URL_NAMES = {"login_api", "user_api_login_session", "user_api_login_session_legacy", "verify_login_otp"}
 
 
 '''
