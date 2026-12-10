@@ -2,6 +2,7 @@ from tutor import hooks
 from tutormfe.hooks import PLUGIN_SLOTS
 from tutormfe.hooks import EXTERNAL_SCRIPTS
 
+#mechanism for inserting your component into an existing MFE page.
 PLUGIN_SLOTS.add_item((
     "authn",
     "org.openedx.frontend.authn.login_component.v1",
@@ -30,6 +31,17 @@ PLUGIN_SLOTS.add_item((
         priority: 51,
         RenderWidget: LoginOtpWidget,
       },
+    }
+    """,
+))
+
+PLUGIN_SLOTS.add_item((
+    "authn",
+    "org.openedx.frontend.authn.login_component.v1",
+    """
+    {
+      op: PLUGIN_OPERATIONS.Hide,
+      widgetId: 'default_contents',
     }
     """,
 ))
@@ -346,8 +358,7 @@ const LoginOtpWidget = () => {
   };
 
   return (
-    <div className="mw-xs mt-4 pt-3 border-top">
-      <h4 className="mb-3">Or log in with OTP</h4>
+    <div className="mw-xs">
       <div className="d-flex mb-2">
         <input
           className="form-control mr-2"
