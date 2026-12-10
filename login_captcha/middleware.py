@@ -2,14 +2,18 @@
 import logging
 
 from django.http import JsonResponse
-
+from django.conf import settings
 from .pipeline import MESSAGES, verify_captcha
 
 log = logging.getLogger(__name__)
 
 #Found from : openedx-platform/openedx/core/djangoapps/user_authn/urls_common.py
 LOGIN_URL_NAMES = {"login_api", "user_api_login_session", "user_api_login_session_legacy", "verify_login_otp"}
-
+PASSWORD_LOGIN_URL_NAMES = {
+    "login_api",
+    "user_api_login_session",
+    "user_api_login_session_legacy",
+}
 
 '''
 When Django processes a request:
@@ -35,6 +39,17 @@ class LoginCaptchaMiddleware:
 
         if request.method != "POST" or match is None or match.url_name not in LOGIN_URL_NAMES:
             return None
+
+        if (settings.LOGIN_CAPTCHA_BLOCK_PASSWORD_LOGIN 
+            and match.url_name in PASSWORD_LOGIN_URL_NAMES
+        ):
+            return JsonResponse(
+                {
+                    "success": False,
+                    "error": "Password login is disabled.",
+                },
+                status=403,
+            )
 
         status = verify_captcha(request.POST.get("captcha_token"))
         if status == "ok":
