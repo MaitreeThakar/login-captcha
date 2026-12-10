@@ -2,23 +2,8 @@ from tutor import hooks
 from tutormfe.hooks import PLUGIN_SLOTS
 from tutormfe.hooks import EXTERNAL_SCRIPTS
 
-#mechanism for inserting your component into an existing MFE page.
-PLUGIN_SLOTS.add_item((
-    "authn",
-    "org.openedx.frontend.authn.login_component.v1",
-    """
-    {
-      op: PLUGIN_OPERATIONS.Insert,
-      widget: {
-        id: 'login_captcha_widget',
-        type: DIRECT_PLUGIN,
-        priority: 1,
-        RenderWidget: LoginCaptchaWidget,
-      },
-    }
-    """,
-))
 
+# Register the OTP login component.
 PLUGIN_SLOTS.add_item((
     "authn",
     "org.openedx.frontend.authn.login_component.v1",
@@ -35,6 +20,8 @@ PLUGIN_SLOTS.add_item((
     """,
 ))
 
+
+# Hide the default username/password login section.
 PLUGIN_SLOTS.add_item((
     "authn",
     "org.openedx.frontend.authn.login_component.v1",
@@ -46,11 +33,12 @@ PLUGIN_SLOTS.add_item((
     """,
 ))
 
+
 hooks.Filters.ENV_PATCHES.add_items([
     (
         "mfe-env-config-buildtime-imports",
         """
-import { useEffect as lcUseEffect, useRef as lcUseRef, useState as lcUseState, createElement as lcCreateElement } from 'react';
+import { useEffect as lcUseEffect, useRef as lcUseRef, useState as lcUseState } from 'react';
 import { getAuthenticatedHttpClient } from '@edx/frontend-platform/auth';
 import { getConfig as lcGetConfig } from '@edx/frontend-platform';
 """,
@@ -61,7 +49,6 @@ import { getConfig as lcGetConfig } from '@edx/frontend-platform';
 const LC_SITE_KEY = '{{ LOGIN_CAPTCHA_SITE_KEY }}';
 let lcToken = '';
 let lcWidgetId = null;
-let lcInterceptorAdded = false;
 
 const lcLoadScript = () => new Promise((resolve) => {
   if (window.grecaptcha && window.grecaptcha.render) {
@@ -74,56 +61,13 @@ const lcLoadScript = () => new Promise((resolve) => {
   script.async = true;
   document.head.appendChild(script);
 });
-
-const lcAddInterceptor = () => {
-  if (lcInterceptorAdded) {
-    return;
-  }
-  lcInterceptorAdded = true;
-  getAuthenticatedHttpClient().interceptors.request.use((config) => {
-    const isLogin = config.method === 'post'
-      && typeof config.url === 'string'
-      && config.url.indexOf('/login_session/') !== -1
-      && typeof config.data === 'string';
-    if (isLogin) {
-      config.data += '&captcha_token=' + encodeURIComponent(lcToken);
-      lcToken = '';
-      if (window.grecaptcha && lcWidgetId !== null) {
-        window.grecaptcha.reset(lcWidgetId);
-      }
-    }
-    return config;
-  });
-};
-
-const LoginCaptchaWidget = () => {
-  const boxRef = lcUseRef(null);
-  lcUseEffect(() => {
-    let cancelled = false;
-    lcLoadScript().then(() => {
-      if (cancelled || !boxRef.current) {
-        return;
-      }
-      lcWidgetId = window.grecaptcha.render(boxRef.current, {
-        sitekey: LC_SITE_KEY,
-        callback: (token) => { lcToken = token; },
-        'expired-callback': () => { lcToken = ''; },
-      });
-      lcAddInterceptor();
-    });
-    return () => {
-      cancelled = true;
-      lcWidgetId = null;
-      lcToken = '';
-    };
-  }, []);
-  return lcCreateElement('div', { ref: boxRef, className: 'd-flex justify-content-center my-3' });
-};
 """,
     ),
 ])
 
+
 EXTERNAL_SCRIPTS.add_item(("authn", "SignupCaptchaLoader"))
+
 
 hooks.Filters.ENV_PATCHES.add_item(
     (
@@ -265,6 +209,7 @@ class SignupCaptchaLoader {
     )
 )
 
+
 hooks.Filters.ENV_PATCHES.add_item(
     (
         "mfe-env-config-buildtime-definitions",
@@ -276,6 +221,32 @@ const LoginOtpWidget = () => {
   const [message, setMessage] = lcUseState({ text: '', error: false });
   const [wait, setWait] = lcUseState(0);
   const [busy, setBusy] = lcUseState(false);
+
+  // Reference to the HTML element where CAPTCHA will be rendered.
+  const captchaRef = lcUseRef(null);
+
+  // Load Google reCAPTCHA and render it inside this component.
+  lcUseEffect(() => {
+    let cancelled = false;
+
+    lcLoadScript().then(() => {
+      if (cancelled || !captchaRef.current) {
+        return;
+      }
+
+      lcWidgetId = window.grecaptcha.render(captchaRef.current, {
+        sitekey: LC_SITE_KEY,
+        callback: (token) => { lcToken = token; },
+        'expired-callback': () => { lcToken = ''; },
+      });
+    });
+
+    return () => {
+      cancelled = true;
+      lcWidgetId = null;
+      lcToken = '';
+    };
+  }, []);
 
   lcUseEffect(() => {
     if (wait <= 0) {
@@ -322,7 +293,6 @@ const LoginOtpWidget = () => {
   };
 
   const verifyOtp = async () => {
-
     if (!sent) {
       showError('Please send an OTP first.');
       return;
@@ -371,6 +341,7 @@ const LoginOtpWidget = () => {
           {wait > 0 ? 'Resend in ' + wait + 's' : (sent ? 'Resend OTP' : 'Send OTP')}
         </button>
       </div>
+
       <input
         className="form-control mb-2"
         type="text"
@@ -380,9 +351,17 @@ const LoginOtpWidget = () => {
         value={otp}
         onChange={(e) => setOtp(e.target.value)}
       />
+
+      {/* CAPTCHA is now rendered here, before the Sign in button. */}
+      <div
+        ref={captchaRef}
+        className="d-flex justify-content-center my-3"
+      />
+
       <button type="button" className="btn btn-brand" disabled={busy} onClick={verifyOtp}>
         Sign in
       </button>
+
       {message.text && (
         <div className={'small mt-2 ' + (message.error ? 'text-danger' : 'text-success')}>{message.text}</div>
       )}
